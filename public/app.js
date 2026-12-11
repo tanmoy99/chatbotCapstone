@@ -694,6 +694,18 @@
   }
 
   let enquiryFormCount = 0;
+  let enquiryOptionsRequest = null;
+
+  /* Departments for the enquiry form, fetched once per page. */
+  function loadEnquiryOptions() {
+    if (!enquiryOptionsRequest) {
+      enquiryOptionsRequest = fetch("/api/enquiry/options")
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+    }
+
+    return enquiryOptionsRequest;
+  }
 
   function formField(labelText, control, hint) {
     const wrapper = document.createElement("div");
@@ -758,12 +770,90 @@
       preferred.appendChild(option);
     });
 
+    /* Department list comes from the admin settings. */
+    const department = document.createElement("select");
+    department.id = `${prefix}-department`;
+    const generalOption = document.createElement("option");
+    generalOption.value = "";
+    generalOption.textContent = "General enquiries";
+    department.appendChild(generalOption);
+
+    const confidentialDepartments = new Set();
+
+    loadEnquiryOptions().then((options) => {
+      const departments = (options && options.departments) || [];
+
+      if (!departments.length) {
+        return;
+      }
+
+      department.replaceChildren();
+
+      departments.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.name;
+        department.appendChild(option);
+
+        if (item.confidential) {
+          confidentialDepartments.add(item.id);
+        }
+      });
+
+      updateConfidentialNote();
+    });
+
     const message = document.createElement("textarea");
     message.id = `${prefix}-message`;
     message.rows = 4;
     message.maxLength = 2000;
     message.required = true;
     message.value = questionText || "";
+
+    const confidentialWrapper = document.createElement("label");
+    confidentialWrapper.className = "enquiry-consent";
+    const confidential = document.createElement("input");
+    confidential.type = "checkbox";
+    confidential.id = `${prefix}-confidential`;
+    const confidentialText = document.createElement("span");
+    confidentialText.textContent =
+      "This is confidential: only the department I chose should see it.";
+    confidentialWrapper.appendChild(confidential);
+    confidentialWrapper.appendChild(confidentialText);
+
+    /* Departments such as the DPO are always confidential. */
+    let visitorChoseConfidential = false;
+
+    confidential.addEventListener("change", () => {
+      visitorChoseConfidential = confidential.checked;
+    });
+
+    function updateConfidentialNote() {
+      const always = confidentialDepartments.has(department.value);
+      confidential.checked = always || visitorChoseConfidential;
+      confidential.disabled = always;
+    }
+
+    department.addEventListener("change", updateConfidentialNote);
+
+    const privacy = document.createElement("p");
+    privacy.className = "enquiry-privacy";
+
+    function setPrivacyText(months) {
+      privacy.textContent =
+        `IIM uses these details only to reply to this enquiry and keeps them for up to ${months} months. ` +
+        "If you give an email address, you'll get a confirmation with your reference number. " +
+        "Questions about your data: dpo@iim-africa.org.";
+    }
+
+    setPrivacyText(12);
+    loadEnquiryOptions().then((options) => {
+      if (options && options.retentionMonths) {
+        setPrivacyText(options.retentionMonths);
+      }
+    });
+
+    const startedAt = Date.now();
 
     /* Hidden from people; bots that fill it are ignored. */
     const trap = textInput(`${prefix}-website`, "text", "off", 100);
@@ -804,8 +894,11 @@
     form.appendChild(formField("Your name", name));
     form.appendChild(contactRow);
     form.appendChild(formField("How should IIM reply?", preferred));
+    form.appendChild(formField("Which team is this for?", department));
     form.appendChild(formField("Your enquiry", message));
     form.appendChild(trapWrapper);
+    form.appendChild(confidentialWrapper);
+    form.appendChild(privacy);
     form.appendChild(consentWrapper);
     form.appendChild(submit);
     form.appendChild(status);
@@ -827,8 +920,11 @@
             phone: phone.value,
             preferredContact: preferred.value,
             message: message.value,
+            department: department.value,
+            confidential: confidential.checked,
             consent: consent.checked,
             website: trap.value,
+            elapsedMs: Date.now() - startedAt,
             embedded: document.documentElement.classList.contains("embed"),
           }),
         });
@@ -861,7 +957,12 @@
           phone: "by phone",
         }[preferred.value];
         detail.textContent =
-          `Your reference is ${data.reference}. The IIM team will reply ${replyBy}. ` +
+          `Your reference is ${data.reference}. ` +
+          (data.department ? `It has gone to ${data.department}. ` : "") +
+          `The IIM team will reply ${replyBy}. ` +
+          (data.acknowledgement
+            ? "A confirmation with this reference is on its way to your email. "
+            : "") +
           "Keep the reference in case you need to follow up.";
 
         done.appendChild(heading);

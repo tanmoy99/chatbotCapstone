@@ -130,6 +130,75 @@
 
     enquiriesList:
       document.getElementById("enquiries-list"),
+
+    enquiriesDownload:
+      document.getElementById("enquiries-download"),
+
+    enquiriesDepartment:
+      document.getElementById("enquiries-department"),
+
+    enquiriesFrom:
+      document.getElementById("enquiries-from"),
+
+    enquiriesTo:
+      document.getElementById("enquiries-to"),
+
+    enquiriesSearch:
+      document.getElementById("enquiries-search"),
+
+    enquiriesReport:
+      document.getElementById("enquiries-report"),
+
+    enquiriesProblems:
+      document.getElementById("enquiries-problems"),
+
+    viewDepartments:
+      document.getElementById("view-departments"),
+
+    departmentsWorkspace:
+      document.getElementById("departments-workspace"),
+
+    departmentsEmailStatus:
+      document.getElementById("departments-email-status"),
+
+    departmentsForm:
+      document.getElementById("departments-form"),
+
+    departmentsRows:
+      document.getElementById("departments-rows"),
+
+    departmentsAdd:
+      document.getElementById("departments-add"),
+
+    departmentsSave:
+      document.getElementById("departments-save"),
+
+    settingsRouting:
+      document.getElementById("settings-routing"),
+
+    settingsGeneral:
+      document.getElementById("settings-general"),
+
+    settingsCopyEnabled:
+      document.getElementById("settings-copy-enabled"),
+
+    settingsCopyEmail:
+      document.getElementById("settings-copy-email"),
+
+    settingsAck:
+      document.getElementById("settings-ack"),
+
+    settingsAlert:
+      document.getElementById("settings-alert"),
+
+    settingsRetention:
+      document.getElementById("settings-retention"),
+
+    testEmailForm:
+      document.getElementById("test-email-form"),
+
+    testEmailTo:
+      document.getElementById("test-email-to"),
   };
 
   const state = {
@@ -139,6 +208,8 @@
     isNew: false,
     feedback: [],
     enquiries: [],
+    emailConfigured: false,
+    settings: null,
   };
 
   function today() {
@@ -514,6 +585,7 @@
     const views = {
       knowledge: [elements.workspace, elements.viewKnowledge],
       enquiries: [elements.enquiriesWorkspace, elements.viewEnquiries],
+      departments: [elements.departmentsWorkspace, elements.viewDepartments],
       feedback: [elements.feedbackWorkspace, elements.viewFeedback],
     };
 
@@ -531,6 +603,7 @@
     const loader = {
       feedback: loadFeedback,
       enquiries: loadEnquiries,
+      departments: loadDepartments,
     }[name];
 
     if (loader) {
@@ -554,6 +627,20 @@
     phone: "Phone call",
   };
 
+  const DELIVERY_LABELS = {
+    sent: "sent",
+    failed: "failed",
+    pending: "sending",
+    not_configured: "not sent (email not set up)",
+    skipped: "skipped (daily limit)",
+  };
+
+  const DELIVERY_NAMES = {
+    department: "Department email",
+    copy: "Central copy",
+    acknowledgement: "Confirmation to visitor",
+  };
+
   const EMAIL_STATUS_LABELS = {
     sent: "emailed to IIM",
     failed: "email failed",
@@ -569,21 +656,143 @@
     return link;
   }
 
-  function renderEnquiries() {
-    const filter = elements.enquiriesFilter.value;
-    const entries = state.enquiries.filter((entry) => {
-      if (filter === "all") return true;
-      if (filter === "open") return entry.status !== "closed";
-      return entry.status === filter;
+  function smallButton(text, className = "secondary-button") {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `${className} small-button`;
+    button.textContent = text;
+    return button;
+  }
+
+  /* An email to IIM that failed and will not be retried by itself. */
+  function enquiryHasProblem(entry) {
+    if (!entry.deliveries) {
+      return entry.emailStatus === "failed";
+    }
+
+    return ["department", "copy"].some((kind) => {
+      const delivery = entry.deliveries[kind];
+      return delivery && delivery.status === "failed" && !delivery.nextAttemptAt;
     });
+  }
+
+  function enquiryMatchesFilters(entry) {
+    const status = elements.enquiriesFilter.value;
+
+    if (status === "open" && entry.status === "closed") return false;
+    if (!["all", "open"].includes(status) && entry.status !== status) return false;
+
+    const department = elements.enquiriesDepartment.value;
+
+    if (department !== "all" && (entry.department || "general") !== department) return false;
+
+    const day = String(entry.at || "").slice(0, 10);
+
+    if (elements.enquiriesFrom.value && day < elements.enquiriesFrom.value) return false;
+    if (elements.enquiriesTo.value && day > elements.enquiriesTo.value) return false;
+
+    const search = elements.enquiriesSearch.value.trim().toLowerCase();
+
+    if (search) {
+      const haystack = [entry.reference, entry.name, entry.email, entry.phone]
+        .join(" ")
+        .toLowerCase();
+
+      if (!haystack.includes(search)) return false;
+    }
+
+    return true;
+  }
+
+  function renderDeliveries(entry) {
+    const list = document.createElement("ul");
+    list.className = "enquiry-deliveries";
+
+    Object.entries(DELIVERY_NAMES).forEach(([kind, label]) => {
+      const delivery = entry.deliveries && entry.deliveries[kind];
+
+      if (!delivery) {
+        return;
+      }
+
+      const item = document.createElement("li");
+      item.className = `delivery-${delivery.status}`;
+
+      let text = `${label} to ${delivery.to}: ${DELIVERY_LABELS[delivery.status] || delivery.status}`;
+
+      if (delivery.status === "failed") {
+        text += delivery.nextAttemptAt
+          ? ` (will retry; attempt ${delivery.attempts})`
+          : ` after ${delivery.attempts} attempts: ${delivery.lastError || "unknown error"}`;
+      }
+
+      item.textContent = text;
+      list.appendChild(item);
+    });
+
+    return list;
+  }
+
+  async function resendEnquiry(entry, button) {
+    button.disabled = true;
+
+    try {
+      const data = await apiRequest(
+        `/api/admin/enquiries/${encodeURIComponent(entry.id)}/resend`,
+        { method: "POST", body: "{}" }
+      );
+      Object.assign(entry, data.enquiry);
+      showNotification(
+        enquiryHasProblem(entry)
+          ? `${entry.reference}: sending failed again. Check the error shown.`
+          : `${entry.reference} resent.`,
+        enquiryHasProblem(entry)
+      );
+      updateEnquirySummary();
+      renderEnquiries();
+    } catch (error) {
+      button.disabled = false;
+      showNotification(error.message, true);
+    }
+  }
+
+  async function deleteEnquiry(entry, button) {
+    const confirmed = window.confirm(
+      `Delete enquiry ${entry.reference} from ${entry.name} permanently?\n\n` +
+        "Use this for spam, or when the visitor asks for their data to be deleted. It cannot be undone."
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    button.disabled = true;
+
+    try {
+      await apiRequest(`/api/admin/enquiries/${encodeURIComponent(entry.id)}`, {
+        method: "DELETE",
+      });
+      state.enquiries = state.enquiries.filter((item) => item.id !== entry.id);
+      showNotification(`${entry.reference} deleted.`);
+      updateEnquirySummary();
+      renderEnquiries();
+    } catch (error) {
+      button.disabled = false;
+      showNotification(error.message, true);
+    }
+  }
+
+  function renderEnquiries() {
+    const entries = state.enquiries.filter(enquiryMatchesFilters);
 
     elements.enquiriesList.replaceChildren();
 
     if (!entries.length) {
       const empty = document.createElement("p");
       empty.className = "feedback-empty";
-      empty.textContent =
-        filter === "open" ? "No open enquiries." : "No enquiries to show.";
+      empty.textContent = state.enquiries.length
+        ? "No enquiries match these filters."
+        : "No enquiries yet.";
       elements.enquiriesList.appendChild(empty);
       return;
     }
@@ -592,24 +801,35 @@
       const item = document.createElement("article");
       item.className = `feedback-item enquiry-item status-${entry.status}`;
 
+      if (enquiryHasProblem(entry)) {
+        item.classList.add("has-problem");
+      }
+
       const meta = document.createElement("div");
       meta.className = "feedback-meta";
 
       const badge = document.createElement("span");
       badge.className = "feedback-badge";
       badge.textContent = ENQUIRY_STATUS_LABELS[entry.status] || entry.status;
+      meta.appendChild(badge);
+
+      if (entry.confidential) {
+        const secret = document.createElement("span");
+        secret.className = "feedback-badge confidential-badge";
+        secret.textContent = "Confidential";
+        meta.appendChild(secret);
+      }
 
       const details = document.createElement("span");
       details.textContent = [
         entry.reference,
         formatWhen(entry.at),
-        EMAIL_STATUS_LABELS[entry.emailStatus] || "",
+        entry.departmentName || "General enquiries",
+        entry.deliveries ? "" : EMAIL_STATUS_LABELS[entry.emailStatus] || "",
         entry.embedded ? "embedded widget" : "",
       ]
         .filter(Boolean)
         .join(" · ");
-
-      meta.appendChild(badge);
       meta.appendChild(details);
 
       const who = document.createElement("div");
@@ -640,6 +860,27 @@
       prefers.className = "enquiry-prefers";
       prefers.textContent = `Prefers: ${REPLY_LABELS[entry.preferredContact] || entry.preferredContact}`;
       who.appendChild(prefers);
+
+      item.appendChild(meta);
+      item.appendChild(who);
+
+      /* Confidential messages stay hidden until someone chooses to read them. */
+      if (entry.confidential) {
+        const reveal = smallButton("Show confidential message");
+        reveal.addEventListener("click", () => {
+          reveal.replaceWith(textBlock("feedback-question", "Enquiry", entry.message));
+        });
+        item.appendChild(reveal);
+      } else {
+        item.appendChild(textBlock("feedback-question", "Enquiry", entry.message));
+      }
+
+      if (entry.deliveries) {
+        item.appendChild(renderDeliveries(entry));
+      }
+
+      const controls = document.createElement("div");
+      controls.className = "enquiry-controls";
 
       const statusLabel = document.createElement("label");
       statusLabel.className = "feedback-filter enquiry-status-control";
@@ -679,12 +920,26 @@
 
       statusLabel.appendChild(statusText);
       statusLabel.appendChild(statusSelect);
+      controls.appendChild(statusLabel);
 
-      item.appendChild(meta);
-      item.appendChild(who);
-      item.appendChild(textBlock("feedback-question", "Enquiry", entry.message));
-      item.appendChild(statusLabel);
+      const canResend =
+        state.emailConfigured &&
+        entry.deliveries &&
+        Object.values(entry.deliveries).some((delivery) =>
+          ["failed", "not_configured"].includes(delivery.status)
+        );
 
+      if (canResend) {
+        const resend = smallButton("Resend emails");
+        resend.addEventListener("click", () => resendEnquiry(entry, resend));
+        controls.appendChild(resend);
+      }
+
+      const remove = smallButton("Delete", "danger-link");
+      remove.addEventListener("click", () => deleteEnquiry(entry, remove));
+      controls.appendChild(remove);
+
+      item.appendChild(controls);
       elements.enquiriesList.appendChild(item);
     });
   }
@@ -697,6 +952,83 @@
     elements.enquiriesSummary.textContent = total
       ? `${total} enquiries · ${count("new")} new · ${count("in_progress")} in progress · ${count("closed")} closed`
       : "No enquiries yet.";
+
+    const problems = state.enquiries.filter(enquiryHasProblem).length;
+
+    elements.enquiriesProblems.classList.toggle("hidden", !problems);
+    elements.enquiriesProblems.textContent = problems
+      ? `${problems} ${problems === 1 ? "enquiry has" : "enquiries have"} an email that could not be delivered. ` +
+        "They are highlighted below: read them here, fix the address in Departments if needed, then press Resend emails."
+      : "";
+  }
+
+  function renderReport(report) {
+    elements.enquiriesReport.replaceChildren();
+
+    if (!report || !state.enquiries.length) {
+      return;
+    }
+
+    const tiles = [
+      ["Last 7 days", report.last7Days],
+      ["Last 30 days", report.last30Days],
+      ["Confidential", report.confidential],
+      ["Email problems", report.emailProblems],
+    ];
+
+    tiles.forEach(([label, value]) => {
+      const tile = document.createElement("div");
+      tile.className = "report-tile";
+
+      const number = document.createElement("strong");
+      number.textContent = String(value);
+
+      const caption = document.createElement("span");
+      caption.textContent = label;
+
+      tile.appendChild(number);
+      tile.appendChild(caption);
+      elements.enquiriesReport.appendChild(tile);
+    });
+
+    const byDepartment = document.createElement("div");
+    byDepartment.className = "report-departments";
+
+    const heading = document.createElement("span");
+    heading.className = "feedback-label";
+    heading.textContent = "By department (all time)";
+    byDepartment.appendChild(heading);
+
+    const list = document.createElement("p");
+    list.textContent = Object.entries(report.byDepartment || {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => `${name}: ${count}`)
+      .join(" · ");
+    byDepartment.appendChild(list);
+
+    elements.enquiriesReport.appendChild(byDepartment);
+  }
+
+  function fillDepartmentFilter(departments) {
+    const current = elements.enquiriesDepartment.value;
+    elements.enquiriesDepartment.replaceChildren();
+
+    const all = document.createElement("option");
+    all.value = "all";
+    all.textContent = "All departments";
+    elements.enquiriesDepartment.appendChild(all);
+
+    (departments || []).forEach((department) => {
+      const option = document.createElement("option");
+      option.value = department.id;
+      option.textContent = department.name;
+      elements.enquiriesDepartment.appendChild(option);
+    });
+
+    elements.enquiriesDepartment.value =
+      [...elements.enquiriesDepartment.options].some((option) => option.value === current)
+        ? current
+        : "all";
   }
 
   async function loadEnquiries() {
@@ -705,13 +1037,164 @@
     const data = await apiRequest("/api/admin/enquiries");
 
     state.enquiries = Array.isArray(data.entries) ? data.entries : [];
+    state.emailConfigured = Boolean(data.emailConfigured);
+
+    const routing = data.routingEnabled
+      ? "Enquiries go to the department the visitor chooses."
+      : "Department routing is off: every enquiry goes to the general address (change this under Departments).";
 
     elements.enquiriesEmailNote.textContent = data.emailConfigured
-      ? "New enquiries are also emailed to IIM. Reply using the visitor's preferred contact, then update the status."
+      ? `${routing} Reply using the visitor's preferred contact, then update the status. Enquiries are deleted automatically after ${data.retentionDays} days.`
       : "Email sending is not set up (SMTP settings missing), so enquiries only appear here. Check this page regularly.";
 
+    fillDepartmentFilter(data.departments);
+    renderReport(data.report);
     updateEnquirySummary();
     renderEnquiries();
+  }
+
+  async function downloadEnquiriesCsv() {
+    const response = await fetch("/api/admin/enquiries.csv", {
+      headers: { "x-admin-password": state.password },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Download failed with status ${response.status}.`);
+    }
+
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `iim-chatbot-enquiries-${today()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  /* ---------- Departments and email settings ---------- */
+
+  function departmentRow(department = {}) {
+    const row = document.createElement("div");
+    row.className = "departments-row";
+    row.setAttribute("role", "row");
+    row.dataset.id = department.id || "";
+
+    const name = document.createElement("input");
+    name.type = "text";
+    name.maxLength = 80;
+    name.value = department.name || "";
+    name.className = "department-name";
+    name.setAttribute("aria-label", "Department name");
+
+    const email = document.createElement("input");
+    email.type = "email";
+    email.maxLength = 254;
+    email.value = department.email || "";
+    email.className = "department-email";
+    email.setAttribute("aria-label", "Department email address");
+
+    const active = document.createElement("input");
+    active.type = "checkbox";
+    active.checked = department.active !== false;
+    active.className = "department-active";
+    active.setAttribute("aria-label", "Department switched on");
+
+    const confidential = document.createElement("input");
+    confidential.type = "checkbox";
+    confidential.checked = department.confidential === true;
+    confidential.className = "department-confidential";
+    confidential.setAttribute("aria-label", "Department is confidential");
+
+    const remove = smallButton("Remove", "danger-link");
+    remove.addEventListener("click", () => row.remove());
+
+    [name, email, active, confidential, remove].forEach((control) => {
+      const cell = document.createElement("span");
+      cell.setAttribute("role", "cell");
+      cell.appendChild(control);
+      row.appendChild(cell);
+    });
+
+    return row;
+  }
+
+  function fillSettingsForm(settings) {
+    elements.settingsRouting.checked = settings.routingEnabled;
+    elements.settingsGeneral.value = settings.generalEmail;
+    elements.settingsCopyEnabled.checked = settings.centralCopy.enabled;
+    elements.settingsCopyEmail.value = settings.centralCopy.email;
+    elements.settingsAck.checked = settings.acknowledgementEnabled;
+    elements.settingsAlert.value = settings.alertEmail || "";
+    elements.settingsRetention.value = String(settings.retentionDays);
+
+    elements.departmentsRows.replaceChildren(
+      ...settings.departments.map((department) => departmentRow(department))
+    );
+  }
+
+  function readSettingsForm() {
+    return {
+      routingEnabled: elements.settingsRouting.checked,
+      generalEmail: elements.settingsGeneral.value,
+      centralCopy: {
+        enabled: elements.settingsCopyEnabled.checked,
+        email: elements.settingsCopyEmail.value,
+      },
+      acknowledgementEnabled: elements.settingsAck.checked,
+      alertEmail: elements.settingsAlert.value,
+      retentionDays: Number(elements.settingsRetention.value),
+      departments: [...elements.departmentsRows.querySelectorAll(".departments-row")].map((row) => ({
+        id: row.dataset.id,
+        name: row.querySelector(".department-name").value,
+        email: row.querySelector(".department-email").value,
+        active: row.querySelector(".department-active").checked,
+        confidential: row.querySelector(".department-confidential").checked,
+      })),
+    };
+  }
+
+  async function loadDepartments() {
+    elements.departmentsEmailStatus.textContent = "Loading settings…";
+
+    const data = await apiRequest("/api/admin/enquiry-settings");
+
+    state.settings = data.settings;
+    state.emailConfigured = Boolean(data.emailConfigured);
+
+    elements.departmentsEmailStatus.textContent = data.emailConfigured
+      ? `Email is set up: enquiries are sent from ${data.sender}.`
+      : "Email is not set up on the server yet, so enquiries are saved and shown under Enquiries but not emailed.";
+
+    fillSettingsForm(data.settings);
+  }
+
+  async function saveDepartments() {
+    elements.departmentsSave.disabled = true;
+
+    try {
+      const data = await apiRequest("/api/admin/enquiry-settings", {
+        method: "PUT",
+        body: JSON.stringify(readSettingsForm()),
+      });
+
+      state.settings = data.settings;
+      fillSettingsForm(data.settings);
+      showNotification("Settings saved. New enquiries use them straight away.");
+    } finally {
+      elements.departmentsSave.disabled = false;
+    }
+  }
+
+  async function sendTestEmail() {
+    const data = await apiRequest("/api/admin/enquiry-settings/test-email", {
+      method: "POST",
+      body: JSON.stringify({ to: elements.testEmailTo.value }),
+    });
+
+    if (data.sent) {
+      showNotification(`Test email sent to ${elements.testEmailTo.value}. Check that inbox (and its spam folder).`);
+    }
   }
 
   function formatWhen(isoText) {
@@ -840,7 +1323,32 @@
   elements.viewKnowledge.addEventListener("click", () => showView("knowledge"));
   elements.viewFeedback.addEventListener("click", () => showView("feedback"));
   elements.viewEnquiries.addEventListener("click", () => showView("enquiries"));
+  elements.viewDepartments.addEventListener("click", () => showView("departments"));
   elements.enquiriesFilter.addEventListener("change", renderEnquiries);
+  elements.enquiriesDepartment.addEventListener("change", renderEnquiries);
+  elements.enquiriesFrom.addEventListener("change", renderEnquiries);
+  elements.enquiriesTo.addEventListener("change", renderEnquiries);
+  elements.enquiriesSearch.addEventListener("input", renderEnquiries);
+
+  elements.enquiriesDownload.addEventListener("click", () =>
+    downloadEnquiriesCsv().catch((error) => showNotification(error.message, true))
+  );
+
+  elements.departmentsAdd.addEventListener("click", () => {
+    const row = departmentRow();
+    elements.departmentsRows.appendChild(row);
+    row.querySelector("input").focus();
+  });
+
+  elements.departmentsForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveDepartments().catch((error) => showNotification(error.message, true));
+  });
+
+  elements.testEmailForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    sendTestEmail().catch((error) => showNotification(error.message, true));
+  });
 
   elements.enquiriesRefresh.addEventListener("click", () =>
     loadEnquiries().catch((error) => showNotification(error.message, true))

@@ -1005,6 +1005,17 @@ a {
   accent-color: var(--green);
 }
 
+.enquiry-privacy {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.enquiry-consent input:disabled {
+  cursor: not-allowed;
+}
+
 .enquiry-form > .handoff-button.primary {
   justify-self: start;
 }

@@ -101,6 +101,15 @@
           </button>
 
           <button
+            id="view-departments"
+            class="secondary-button"
+            type="button"
+            aria-pressed="false"
+          >
+            Departments
+          </button>
+
+          <button
             id="view-feedback"
             class="secondary-button"
             type="button"
@@ -407,8 +416,55 @@
           >
             Refresh
           </button>
+
+          <button
+            id="enquiries-download"
+            class="primary-action"
+            type="button"
+          >
+            Download CSV
+          </button>
         </div>
       </div>
+
+      <div class="enquiry-filters">
+        <label class="feedback-filter">
+          <span>Department</span>
+          <select id="enquiries-department">
+            <option value="all">All departments</option>
+          </select>
+        </label>
+
+        <label class="feedback-filter">
+          <span>From</span>
+          <input id="enquiries-from" type="date" />
+        </label>
+
+        <label class="feedback-filter">
+          <span>To</span>
+          <input id="enquiries-to" type="date" />
+        </label>
+
+        <label class="feedback-filter enquiry-search">
+          <span>Search</span>
+          <input
+            id="enquiries-search"
+            type="search"
+            placeholder="Name, email, phone or reference"
+          />
+        </label>
+      </div>
+
+      <div
+        id="enquiries-report"
+        class="enquiry-report"
+      ></div>
+
+      <p
+        id="enquiries-problems"
+        class="enquiry-alert hidden"
+        role="alert"
+      ></p>
 
       <p
         id="enquiries-email-note"
@@ -419,6 +475,141 @@
         id="enquiries-list"
         class="feedback-list"
       ></div>
+    </main>
+
+    <main
+      id="departments-workspace"
+      class="feedback-workspace hidden"
+    >
+      <div class="feedback-heading">
+        <div>
+          <p class="eyebrow">
+            ENQUIRY SETTINGS
+          </p>
+
+          <h2>Departments and email</h2>
+
+          <p
+            id="departments-email-status"
+            class="feedback-summary"
+          >
+            Loading settings…
+          </p>
+        </div>
+      </div>
+
+      <form
+        id="departments-form"
+        class="settings-form"
+        novalidate
+      >
+        <section class="settings-card">
+          <h3>Where enquiries go</h3>
+
+          <label class="settings-check">
+            <input id="settings-routing" type="checkbox" />
+            <span>
+              <strong>Send each enquiry to the department the visitor chooses</strong>
+              <small>When this is off, every enquiry goes to the general address below. Switch it on once the department list has been checked.</small>
+            </span>
+          </label>
+
+          <label class="settings-field">
+            <span>General enquiries address</span>
+            <input id="settings-general" type="email" required />
+          </label>
+        </section>
+
+        <section class="settings-card">
+          <h3>Departments</h3>
+          <p class="feedback-note">
+            Visitors see the names only, never the addresses. Confidential departments
+            (such as the Data Protection Officer) are never copied to the central address.
+          </p>
+
+          <div class="departments-table" role="table" aria-label="Departments">
+            <div class="departments-row departments-head" role="row">
+              <span role="columnheader">Name shown to visitors</span>
+              <span role="columnheader">Email address</span>
+              <span role="columnheader">On</span>
+              <span role="columnheader">Confidential</span>
+              <span role="columnheader"><span class="visually-hidden">Remove</span></span>
+            </div>
+            <div id="departments-rows"></div>
+          </div>
+
+          <button
+            id="departments-add"
+            class="secondary-button"
+            type="button"
+          >
+            Add department
+          </button>
+        </section>
+
+        <section class="settings-card">
+          <h3>Copies, confirmations and alerts</h3>
+
+          <label class="settings-check">
+            <input id="settings-copy-enabled" type="checkbox" />
+            <span>
+              <strong>Send a copy of each enquiry to a central address</strong>
+              <small>For monitoring and follow-up. Confidential enquiries are never copied.</small>
+            </span>
+          </label>
+
+          <label class="settings-field">
+            <span>Central copy address</span>
+            <input id="settings-copy-email" type="email" />
+          </label>
+
+          <label class="settings-check">
+            <input id="settings-ack" type="checkbox" />
+            <span>
+              <strong>Email visitors a confirmation with their reference number</strong>
+              <small>Only when they give an email address. The confirmation never repeats their message.</small>
+            </span>
+          </label>
+
+          <label class="settings-field">
+            <span>Send delivery-failure alerts to <small>(leave empty to use the central copy address)</small></span>
+            <input id="settings-alert" type="email" />
+          </label>
+        </section>
+
+        <section class="settings-card">
+          <h3>Privacy</h3>
+
+          <label class="settings-field settings-narrow">
+            <span>Delete enquiries automatically after (days)</span>
+            <input id="settings-retention" type="number" min="30" max="3650" step="1" required />
+          </label>
+        </section>
+
+        <div class="settings-actions">
+          <button id="departments-save" class="primary-action" type="submit">
+            Save settings
+          </button>
+        </div>
+      </form>
+
+      <section class="settings-card">
+        <h3>Send a test email</h3>
+        <p class="feedback-note">
+          Checks that the chatbot can send email to an address, for example after adding a department.
+        </p>
+
+        <form id="test-email-form" class="test-email-form" novalidate>
+          <label class="settings-field">
+            <span>Send to</span>
+            <input id="test-email-to" type="email" required />
+          </label>
+
+          <button class="secondary-button" type="submit">
+            Send test
+          </button>
+        </form>
+      </section>
     </main>
 
     <main
