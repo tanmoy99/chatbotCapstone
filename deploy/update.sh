@@ -19,10 +19,13 @@ LIVE_KB="/var/lib/iim-chatbot/knowledge-base.json"
 
 # Run a command as the app user, with its own Node.js and pm2
 # (installed with nvm on IIM's server; system-wide elsewhere).
+# The folder and command are passed as arguments, not pasted into a
+# string ("sudo -i" re-quotes commands and breaks "$variables").
+# Standard input is closed so no step can wait for input.
 as_app() {
-  sudo -u "$APP_USER" -i bash -c "
-    [[ -s ~/.nvm/nvm.sh ]] && source ~/.nvm/nvm.sh >/dev/null
-    cd '$APP_DIR' && $1"
+  sudo -u "$APP_USER" -H bash -c '
+    if [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1; fi
+    cd "$1" && eval "$2"' as_app "$APP_DIR" "$1" </dev/null
 }
 
 health() {
