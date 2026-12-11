@@ -2,7 +2,7 @@
 
 A website chatbot for the Institute of Information Management (IIM). It answers questions about membership, certification (including CDPO), CPD, training, events and contacts using only IIM's approved knowledge. When it can't answer, it hands the visitor over to IIM staff.
 
-Live at `https://myiim.network` (once deployed). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Live at `https://chat.myiim.network`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## What it does
 

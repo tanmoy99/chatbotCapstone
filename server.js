@@ -514,6 +514,8 @@ const chatRateLimit = createRateLimiter(
 );
 
 const { rememberAnswer } = registerFeedbackApi(app, {
+  /* Same retention as enquiries; enquiryApi is set just below. */
+  getRetentionDays: () => enquiryApi.settingsStore.load().retentionDays,
   feedbackPath: FEEDBACK_DATA_PATH,
   requireAdmin,
   rateLimit: createRateLimiter(
@@ -524,7 +526,7 @@ const { rememberAnswer } = registerFeedbackApi(app, {
   ),
 });
 
-registerEnquiryApi(app, {
+const enquiryApi = registerEnquiryApi(app, {
   enquiryPath: ENQUIRY_DATA_PATH,
   requireAdmin,
   getDefaultRecipient: () =>
@@ -1209,6 +1211,27 @@ function getGroundedTemplateAnswer(
     return {
       id: "it-training-recommendation",
       answer: "As an IT student, Information Security or Database Management would be the most relevant options. Information Security is suitable if you are interested in cybersecurity, privacy or compliance. Database Management is useful for software development, backend systems and data administration. IIM also lists Geographic Information Systems if you are interested in spatial data. These are training and certification subject areas, so confirm the currently available course, schedule and entry requirements with training@iim-africa.org.",
+    };
+  }
+
+  if (conversationIntent.type === "missed_cpd" && sourceIds.has("cpd_overview")) {
+    return {
+      id: "missed-cpd",
+      answer:
+        "IIM expects members to make an annual CPD declaration, with a minimum of 20 CPD points each year. " +
+        "For CDPO holders, re-certification is annual and requires at least 20 CPD points in the certification year, so the CPD minimum is part of the renewal requirements. " +
+        "The approved IIM information does not set out a specific penalty or grace period for missing it, so please contact IIM for an official answer on your case: " +
+        "certification@iim-africa.org for CDPO and other certifications, or membership@iim-africa.org for membership CPD.",
+    };
+  }
+
+  if (conversationIntent.type === "training_schedule" && sourceIds.has("dynamic_data_policy")) {
+    return {
+      id: "training-schedule",
+      answer:
+        "Training dates and fees change, so I can't give you the next course date or its current price: IIM's live course calendar is not included in the approved knowledge I use. " +
+        "For upcoming courses, dates and current fees, check the IIM website or contact training@iim-africa.org. " +
+        "I can tell you which subject areas IIM offers training in, if that helps.",
     };
   }
 

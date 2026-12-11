@@ -575,8 +575,30 @@ async function testRetention() {
   }
 }
 
+function testFeedbackRetention() {
+  const registerFeedbackApi = require("../feedback-api");
+  const feedbackPath = path.join(workDirectory, "feedback", "feedback.jsonl");
+  fs.mkdirSync(path.dirname(feedbackPath), { recursive: true });
+
+  const old = { at: new Date(Date.now() - 400 * 24 * 3600 * 1000).toISOString(), rating: "up", question: "old" };
+  const recent = { ...old, at: new Date().toISOString(), question: "recent" };
+  fs.writeFileSync(feedbackPath, `${JSON.stringify(old)}\n${JSON.stringify(recent)}\n`);
+
+  const { purgeExpired } = registerFeedbackApi(express(), {
+    feedbackPath,
+    requireAdmin: (request, response, next) => next(),
+    getRetentionDays: () => 365,
+    timers: false,
+  });
+
+  assert.equal(purgeExpired(), 1, "ratings older than the retention period are deleted");
+  const left = fs.readFileSync(feedbackPath, "utf8").trim().split("\n").map(JSON.parse);
+  assert.deepEqual(left.map((entry) => entry.question), ["recent"]);
+}
+
 async function main() {
   try {
+    testFeedbackRetention();
     testValidation();
     testSettingsRules();
     await testWithMailer();

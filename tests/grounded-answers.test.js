@@ -148,4 +148,43 @@ assert(afterEdit.answer.includes("USD 260") && !afterEdit.answer.includes("USD 2
   assert(problems[0].includes('"fellow"'), problems[0]);
 }
 
+/* Missed CPD points: the requirement and the right contact, no invented penalty. */
+for (const question of [
+  "What happens if I do not get the required CPD points?",
+  "what if I miss my 20 CPD points this year",
+  "I didnt get enough cpd points",
+]) {
+  const { template, chunks } = templateFor(question);
+  assert.equal(template && template.id, "missed-cpd", question);
+  assert(chunks.some((chunk) => chunk.id === "cpd_overview"), "cites the CPD record");
+  assert(/20 CPD points/.test(template.answer));
+  assert(/re-certification/.test(template.answer));
+  assert(/certification@iim-africa\.org/.test(template.answer));
+  assert(!/guarantee/i.test(template.answer));
+}
+
+/* Next course date and price: not in the approved knowledge, so say so. */
+for (const question of [
+  "When is the next IIM training course and how much does it cost?",
+  "when does the records management course start",
+  "upcoming training dates?",
+]) {
+  const { template, chunks } = templateFor(question);
+  assert.equal(template && template.id, "training-schedule", question);
+  assert(chunks.some((chunk) => chunk.id === "dynamic_data_policy"), "cites the changing-data policy");
+  assert(/training@iim-africa\.org/.test(template.answer));
+  assert(!/\b(?:USD|NGN)\b/.test(template.answer), "no invented price");
+}
+
+/* Ordinary CPD and training questions still go to normal answers. */
+for (const [question, notExpected] of [
+  ["What is CPD?", "missed-cpd"],
+  ["How do I earn CPD points?", "missed-cpd"],
+  ["How do I start a course?", "training-schedule"],
+  ["Which accredited training providers are there?", "training-schedule"],
+]) {
+  const { template } = templateFor(question);
+  assert.notEqual(template && template.id, notExpected, question);
+}
+
 console.log("Grounded answer tests passed.");

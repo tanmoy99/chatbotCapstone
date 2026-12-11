@@ -195,7 +195,51 @@ module.exports = function registerFeedbackApi(app, options) {
       .send(`﻿${[columns.join(","), ...rows].join("\r\n")}\r\n`);
   });
 
-  return { rememberAnswer };
+  /*
+   * Ratings older than the retention period (set with the enquiry
+   * settings in the admin dashboard) are deleted, like enquiries.
+   */
+  function purgeExpired() {
+    const days = Number(options.getRetentionDays ? options.getRetentionDays() : 0);
+
+    if (!(days > 0) || !fs.existsSync(feedbackPath)) {
+      return 0;
+    }
+
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const lines = fs.readFileSync(feedbackPath, "utf8").split("\n").filter(Boolean);
+    const kept = lines.filter((line) => {
+      try {
+        return Date.parse(JSON.parse(line).at) >= cutoff;
+      } catch {
+        return false;
+      }
+    });
+
+    if (kept.length !== lines.length) {
+      const temporaryPath = `${feedbackPath}.tmp`;
+      fs.writeFileSync(temporaryPath, kept.length ? `${kept.join("\n")}\n` : "", "utf8");
+      fs.renameSync(temporaryPath, feedbackPath);
+      console.log(`Deleted ${lines.length - kept.length} answer ratings older than ${days} days.`);
+    }
+
+    return lines.length - kept.length;
+  }
+
+  if (options.getRetentionDays && options.timers !== false) {
+    const runPurge = () => {
+      try {
+        purgeExpired();
+      } catch (error) {
+        console.error("Feedback clean-up error:", error);
+      }
+    };
+
+    setImmediate(runPurge);
+    setInterval(runPurge, 24 * 60 * 60 * 1000).unref();
+  }
+
+  return { rememberAnswer, purgeExpired };
 };
 
 module.exports.redactPersonalDetails = redactPersonalDetails;

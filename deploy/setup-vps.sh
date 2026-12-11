@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 #
-# One-time setup of the IIM AI Assistant on an Ubuntu 22.04/24.04
-# VPS (e.g. Hostinger KVM 2 or larger). Safe to re-run: it skips
-# steps that are already done and never overwrites an existing .env.
+# One-time setup of the IIM AI Assistant on a NEW, EMPTY Ubuntu
+# 22.04/24.04 VPS (e.g. Hostinger KVM 2 or larger). Safe to re-run:
+# it skips steps that are already done and never overwrites .env.
+#
+# NOT for a server that already runs other websites (such as IIM's
+# own VPS, which hosts myiim.network, its API, exam system and
+# database). This script installs packages, sets up nginx, removes
+# nginx's default site and turns on the firewall, any of which can
+# break other sites. It refuses to run if it finds other sites; see
+# docs/DEPLOYMENT.md and the team's VPS handbook instead.
 #
 # Usage (as root):
 #   bash setup-vps.sh <domain> <git-repo-url> <email-for-https-notices>
 #
 # Example:
-#   bash setup-vps.sh myiim.network https://github.com/tanmoy99/chatbotCapstone.git you@example.com
+#   bash setup-vps.sh chat.myiim.network https://github.com/tanmoy99/chatbotCapstone.git you@example.com
 #
 # Read docs/DEPLOYMENT.md first.
 
@@ -28,6 +35,18 @@ step() { printf '\n==> %s\n' "$*"; }
 
 if [[ $EUID -ne 0 ]]; then
   echo "Run this script as root (sudo bash setup-vps.sh ...)." >&2
+  exit 1
+fi
+
+# Refuse to touch a server that already hosts other sites.
+OTHER_SITES="$(ls /etc/nginx/sites-enabled 2>/dev/null | grep -vxE 'default|iim-chatbot' || true)"
+RUNNING_CONTAINERS="$( (command -v docker >/dev/null 2>&1 && docker ps -q) 2>/dev/null | wc -l)"
+if [[ -n "$OTHER_SITES" || "$RUNNING_CONTAINERS" -gt 0 ]]; then
+  echo "This server already runs other sites or Docker containers:" >&2
+  [[ -n "$OTHER_SITES" ]] && echo "  nginx sites: $(echo $OTHER_SITES)" >&2
+  [[ "$RUNNING_CONTAINERS" -gt 0 ]] && echo "  Docker containers running: $RUNNING_CONTAINERS" >&2
+  echo "setup-vps.sh is only for a new, empty server. Stopping without changing anything." >&2
+  echo "To add or update the chatbot on a shared server, follow docs/DEPLOYMENT.md." >&2
   exit 1
 fi
 
@@ -126,13 +145,13 @@ HANDOFF_WHATSAPP=
 # Sites allowed to embed the chat button, separated by spaces.
 EMBED_ALLOWED_ORIGINS=
 
-# Enquiry emails (Hostinger mailbox). Fill in, then: pm2 restart iim-chatbot
-# SMTP_HOST=smtp.hostinger.com
+# Enquiry emails. Fill in, then: pm2 reload iim-chatbot
+# Departments and copies are set in the admin dashboard.
+# SMTP_HOST=mail.iim-africa.org
 # SMTP_PORT=465
-# SMTP_USER=assistant@$DOMAIN
-# SMTP_PASS=
-# ENQUIRY_TO=info@iim-africa.org
-# ENQUIRY_FROM=assistant@$DOMAIN
+# SMTP_USER=chatbot@iim-africa.org
+# SMTP_PASS=''
+# ENQUIRY_FROM=chatbot@iim-africa.org
 EOF
   chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
   chmod 600 "$APP_DIR/.env"
@@ -156,14 +175,8 @@ ufw allow 'Nginx Full'
 ufw --force enable
 
 step "HTTPS certificate"
-# Include www only if it has a DNS record; otherwise the whole
-# certificate request would fail.
+# The chatbot has its own (sub)domain; no www variant.
 CERT_DOMAINS=(-d "$DOMAIN")
-if getent hosts "www.$DOMAIN" >/dev/null 2>&1; then
-  CERT_DOMAINS+=(-d "www.$DOMAIN")
-else
-  echo "www.$DOMAIN has no DNS record; requesting a certificate for $DOMAIN only."
-fi
 
 if certbot --nginx "${CERT_DOMAINS[@]}" --redirect \
      -m "$CERT_EMAIL" --agree-tos -n; then

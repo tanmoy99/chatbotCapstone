@@ -41,6 +41,11 @@ function mentionedTrainingAreas(value) {
   return TRAINING_AREAS.filter((area) => query.includes(area));
 }
 
+/* Questions about who delivers training (accredited providers). */
+function aboutTrainingProvidersQuery(query) {
+  return /\b(?:atos?|accredited training|training (?:providers?|organi[sz]ations?|partners?|centres?|centers?))\b/.test(query);
+}
+
 function resolveConversationIntent(message, history) {
   const query = normalizeQuery(message);
   const safeHistory = Array.isArray(history) ? history : [];
@@ -84,6 +89,24 @@ function resolveConversationIntent(message, history) {
   if (explicitMembership && benefits && !specificGrade && !otherMembershipTopic) {
     return { type: "membership_benefits", retrievalQuery: "IIM membership benefits", requiredSourceIds: ["membership_benefits"], allowedSourceIds: ["membership_benefits"] };
   }
+  /* "What happens if I don't get my 20 CPD points?": the approved
+   * records state the requirement but no penalty, so a fixed answer
+   * gives the requirement and the right contact instead of a guess. */
+  const aboutCpd = /\b(?:cpd|mcpd|continuing professional development)\b/.test(query);
+  const missesCpd = /\b(?:miss|missed|missing|fail|failed|short|shortfall|less than|fewer than|below|insufficient|not enough|enough|don t|dont|do not|didn t|didnt|did not|can t|cant|cannot|unable)\b/.test(query) ||
+    /\bwhat (?:happens|if)\b/.test(query);
+  if (aboutCpd && missesCpd) {
+    return { type: "missed_cpd", retrievalQuery: "CPD points minimum annual declaration re-certification", requiredSourceIds: ["cpd_overview", "cdpo_recertification"], allowedSourceIds: ["cpd_overview", "cdpo_recertification"] };
+  }
+
+  /* "When is the next course and how much is it?": dates and prices
+   * change, and the approved knowledge holds no course calendar. */
+  const aboutCourses = /\b(?:course|courses|training|trainings|workshop|workshops|class|classes|programme|programmes|program|programs)\b/.test(query);
+  const asksWhen = /\b(?:next|upcoming|when|date|dates|schedule|scheduled|calendar|timetable|intake|batch)\b/.test(query);
+  if (aboutCourses && asksWhen && !aboutTrainingProvidersQuery(query)) {
+    return { type: "training_schedule", retrievalQuery: "training dates fees change IIM training subject areas", requiredSourceIds: ["dynamic_data_policy", "training_areas"], allowedSourceIds: ["dynamic_data_policy", "training_areas"] };
+  }
+
   if (/\bdata protection officer\b/.test(query) && /\bcertification\b/.test(query) && /\b(?:which|fits?|suitable|recommend)\b/.test(query)) {
     return { type: "cdpo_recommendation", retrievalQuery: "CDPO certification data protection officer", requiredSourceIds: ["cdpo_overview"], allowedSourceIds: ["cdpo_overview"] };
   }
